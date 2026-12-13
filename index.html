@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a73e8">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Expenses</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#202124}
+header{background:#1a73e8;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:18px}
+header button{background:none;border:1px solid #fff;color:#fff;padding:4px 10px;border-radius:6px;width:auto;margin:0;font-size:13px}
+main{max-width:480px;margin:0 auto;padding:12px 16px 40px}
+.card{background:#fff;border-radius:10px;padding:12px;margin:10px 0;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+input,select,button{width:100%;padding:12px;margin:5px 0;font-size:16px;border:1px solid #ccc;border-radius:8px;background:#fff}
+button{background:#1a73e8;color:#fff;border:0}
+button.sec{background:#e8eaed;color:#202124}
+button.del{background:#d93025}
+.tabs{display:flex;gap:8px}
+.tabs button{background:#e8eaed;color:#202124;margin:10px 0;width:auto;flex:1}
+.tabs button.on{background:#1a73e8;color:#fff}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.small{font-size:13px;color:#5f6368}
+.link{color:#1a73e8;cursor:pointer;text-decoration:underline}
+.pending{border-left:4px solid #f9ab00}
+.hide{display:none}
+label{font-size:13px;color:#5f6368}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginView" class="hide">
+  <main>
+    <div class="card">
+      <h2>Expenses</h2>
+      <label>Enter your PIN</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off">
+      <button id="loginBtn">Log in</button>
+      <div id="loginMsg" class="small"></div>
+    </div>
+  </main>
+</div>
+
+<!-- APP -->
+<div id="appView" class="hide">
+  <header>
+    <b>Expenses</b>
+    <span><span id="who" class="small" style="color:#fff"></span> <button id="logoutBtn">Logout</button></span>
+  </header>
+  <main>
+    <div class="tabs">
+      <button id="tabAdd" class="on">Add</button>
+      <button id="tabRec">Records</button>
+    </div>
+
+    <!-- ADD -->
+    <div id="addView">
+      <div class="card">
+        <input id="item" placeholder="Item (what was bought)">
+        <div class="row">
+          <input id="price" type="number" inputmode="decimal" placeholder="Price">
+          <input id="qty" type="number" inputmode="decimal" value="1" placeholder="Qty">
+        </div>
+        <div id="totalPrev" class="small">Total: 0</div>
+        <input id="note" placeholder="Note (optional)">
+        <div class="small">Bought by: <b id="bLabel"></b> · Paid by: <b id="pLabel"></b>
+          <span id="chg" class="link">Change</span></div>
+        <div id="whoBox" class="hide">
+          <label>Bought by</label><select id="bought"></select>
+          <label>Paid by</label><select id="paid"></select>
+        </div>
+        <button id="saveBtn">Save</button>
+        <div id="status" class="small"></div>
+      </div>
+    </div>
+
+    <!-- RECORDS -->
+    <div id="recView" class="hide">
+      <div class="card">
+        <div class="row">
+          <div><label>From</label><input id="from" type="date"></div>
+          <div><label>To</label><input id="to" type="date"></div>
+        </div>
+        <button id="loadBtn">Load records</button>
+        <div id="summary" class="small"></div>
+      </div>
+      <div id="list"></div>
+    </div>
+
+    <!-- EDIT -->
+    <div id="editView" class="hide">
+      <div class="card">
+        <h3>Edit entry</h3>
+        <label>Date</label><input id="eDate" type="date">
+        <label>Item</label><input id="eItem">
+        <div class="row">
+          <div><label>Quantity</label><input id="eQty" type="number" inputmode="decimal"></div>
+          <div><label>Unit price</label><input id="ePrice" type="number" inputmode="decimal"></div>
+        </div>
+        <label>Bought by</label><select id="eBought"></select>
+        <label>Paid by</label><select id="ePaid"></select>
+        <label>Note</label><input id="eNote">
+        <div id="eInfo" class="small" style="margin:8px 0"></div>
+        <button id="eSave">Save changes</button>
+        <button id="eCancel" class="sec">Cancel</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbyEjFJfJpUFPvddasQmSe-EZVCUHlhIXr_IBPj1bMHDrNowgYIP8jatOX3SXKR5A55HaQ/exec';
+const NAMES = ['Ali Hamza', 'Rizwan', 'Sikandar'];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del: k => { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const getQ = () => store.get('queue', []);
+const setQ = q => store.set('queue', q);
+const num = n => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
+const pad = n => String(n).padStart(2, '0');
+function today() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function monthStart() { return today().slice(0, 8) + '01'; }
+
+async function api(body) {
+  const r = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' }, // avoids CORS preflight
+    body: JSON.stringify(Object.assign({ pin: store.get('pin', '') }, body))
+  });
+  return r.json();
+}
+
+// ---------- login ----------
+async function login() {
+  const pin = $('pin').value.trim();
+  if (!pin) return;
+  $('loginMsg').textContent = 'Checking...';
+  try {
+    store.set('pin', pin);
+    const res = await api({ action: 'login' });
+    if (res.ok) { store.set('user', res.user); store.set('owner', res.isOwner); start(); }
+    else { store.del('pin'); $('loginMsg').textContent = 'Wrong PIN'; }
+  } catch (e) {
+    store.del('pin');
+    $('loginMsg').textContent = 'No internet. Connect once to log in.';
+  }
+}
+function logout() { store.del('pin'); store.del('user'); store.del('owner'); location.reload(); }
+
+function start() {
+  $('loginView').classList.add('hide');
+  $('appView').classList.remove('hide');
+  $('who').textContent = store.get('user', '');
+  resetForm();
+  show('add');
+  sync();
+}
+
+// ---------- views ----------
+function show(v) {
+  ['add', 'rec', 'edit'].forEach(n => $(n + 'View').classList.toggle('hide', n !== v));
+  $('tabAdd').classList.toggle('on', v === 'add');
+  $('tabRec').classList.toggle('on', v !== 'add');
+  if (v === 'rec') loadRecords();
+}
+
+// ---------- add form ----------
+function resetForm() {
+  const u = store.get('user', '');
+  $('item').value = ''; $('price').value = ''; $('qty').value = 1; $('note').value = '';
+  $('bought').value = u; $('paid').value = u;
+  $('whoBox').classList.add('hide');
+  updateWho(); updateTotal(); showStatus();
+}
+function updateWho() { $('bLabel').textContent = $('bought').value; $('pLabel').textContent = $('paid').value; }
+function updateTotal() { $('totalPrev').textContent = 'Total: ' + num(Number($('qty').value || 0) * Number($('price').value || 0)); }
+
+function saveEntry() {
+  const item = $('item').value.trim();
+  const price = $('price').value;
+  const qty = Number($('qty').value || 1);
+  if (!item) return alert('Enter the item');
+  if (price === '' || Number(price) < 0) return alert('Enter the price');
+  if (!(qty > 0)) return alert('Quantity must be more than 0');
+  setQ(getQ().concat([{
+    id: uid(), date: today(), item: item, quantity: qty, unitPrice: Number(price),
+    boughtBy: $('bought').value, paidBy: $('paid').value,
+    note: $('note').value.trim(), createdAt: new Date().toISOString()
+  }]));
+  resetForm();
+  sync();
+}
+
+function showStatus() {
+  const n = getQ().length;
+  $('status').textContent = n ? n + ' entry(s) waiting to sync' : 'All synced';
+}
+
+// ---------- sync ----------
+let syncing = false;
+async function sync() {
+  if (syncing || !navigator.onLine || !store.get('pin', '')) return;
+  const queue = getQ();
+  if (!queue.length) { showStatus(); return; }
+  syncing = true;
+  try {
+    const res = await api({ action: 'add', entries: queue });
+    if (res.ok) {
+      const done = new Set((res.added || []).concat(res.rejected || []));
+      setQ(getQ().filter(e => !done.has(e.id)));
+      if ((res.rejected || []).length) alert('Some entries had invalid data and were removed.');
+    } else if (res.error === 'invalid_pin') {
+      syncing = false; alert('PIN is no longer valid. Please log in again.'); return logout();
+    }
+  } catch (e) { /* stays queued, retried later */ }
+  syncing = false;
+  showStatus();
+  if (!$('recView').classList.contains('hide')) loadRecords();
+}
+
+// ---------- records ----------
+let current = [];
+async function loadRecords() {
+  let data = store.get('cache', null);
+  let offline = true;
+  if (navigator.onLine) {
+    try {
+      const res = await api({ action: 'list', from: $('from').value, to: $('to').value });
+      if (res.ok) {
+        data = { entries: res.entries, at: new Date().toLocaleString() };
+        store.set('cache', data);
+        offline = false;
+      } else if (res.error === 'invalid_pin') { return logout(); }
+    } catch (e) {}
+  }
+  render(data, offline);
+}
+
+function render(data, offline) {
+  current = (data && data.entries) || [];
+  let html = '';
+  if (offline) html += '<div class="small">Offline: showing last saved copy' + (data ? ' (' + esc(data.at) + ')' : '') + '</div>';
+
+  getQ().forEach(e => {
+    html += '<div class="card pending"><b>' + esc(e.item) + '</b>' +
+      '<div>' + num(e.quantity) + ' × ' + num(e.unitPrice) + ' = ' + num(e.quantity * e.unitPrice) + '</div>' +
+      '<div class="small">' + esc(e.date) + ' · Bought: ' + esc(e.boughtBy) + ' · Paid: ' + esc(e.paidBy) + '</div>' +
+      '<div class="small">Waiting to sync</div></div>';
+  });
+
+  const perPayer = {};
+  let total = 0;
+  current.forEach(x => {
+    total += Number(x.total || 0);
+    perPayer[x.paidBy] = (perPayer[x.paidBy] || 0) + Number(x.total || 0);
+    html += '<div class="card"><b>' + esc(x.item) + '</b>' +
+      '<div>' + num(x.quantity) + ' × ' + num(x.unitPrice) + ' = <b>' + num(x.total) + '</b></div>' +
+      '<div class="small">' + esc(x.date) + ' · Bought: ' + esc(x.boughtBy) + ' · Paid: ' + esc(x.paidBy) + '</div>' +
+      (x.note ? '<div class="small">' + esc(x.note) + '</div>' : '') +
+      (x.canEdit ? '<button class="sec" data-act="edit" data-id="' + esc(x.id) + '">Edit</button>' : '') +
+      (x.canDelete ? '<button class="del" data-act="del" data-id="' + esc(x.id) + '">Delete</button>' : '') +
+      '</div>';
+  });
+
+  const paidLine = Object.keys(perPayer).sort().map(n => esc(n) + ': ' + num(perPayer[n])).join(' · ');
+  $('summary').innerHTML = current.length
+    ? current.length + ' entries · Total <b>' + num(total) + '</b><br>Paid by → ' + paidLine
+    : '';
+  $('list').innerHTML = html || '<div class="small">No entries</div>';
+}
+
+// ---------- edit / delete ----------
+let editId = null;
+function openEdit(id) {
+  const x = current.find(e => String(e.id) === String(id));
+  if (!x) return;
+  editId = x.id;
+  $('eDate').value = x.date; $('eItem').value = x.item;
+  $('eQty').value = x.quantity; $('ePrice').value = x.unitPrice;
+  $('eBought').value = x.boughtBy; $('ePaid').value = x.paidBy; $('eNote').value = x.note;
+  $('eInfo').innerHTML = 'Total: <b>' + num(x.total) + '</b><br>Added by: ' + esc(x.addedBy) +
+    '<br>Created: ' + esc(x.createdAt) + '<br>Updated: ' + esc(x.updatedAt);
+  show('edit');
+}
+
+async function saveEdit() {
+  if (!navigator.onLine) return alert('Editing needs internet.');
+  const entry = {
+    id: editId, date: $('eDate').value, item: $('eItem').value.trim(),
+    quantity: Number($('eQty').value || 1), unitPrice: Number($('ePrice').value),
+    boughtBy: $('eBought').value, paidBy: $('ePaid').value, note: $('eNote').value.trim()
+  };
+  try {
+    const res = await api({ action: 'update', entry: entry });
+    if (res.ok) show('rec'); else alert('Not saved: ' + res.error);
+  } catch (e) { alert('Network error. Try again.'); }
+}
+
+async function deleteEntry(id) {
+  if (!navigator.onLine) return alert('Deleting needs internet.');
+  if (!confirm('Delete this entry permanently?')) return;
+  try {
+    const res = await api({ action: 'delete', id: id });
+    if (res.ok) loadRecords(); else alert('Not deleted: ' + res.error);
+  } catch (e) { alert('Network error. Try again.'); }
+}
+
+// ---------- wiring ----------
+['bought', 'paid', 'eBought', 'ePaid'].forEach(id => {
+  $(id).innerHTML = NAMES.map(n => '<option>' + n + '</option>').join('');
+});
+$('loginBtn').onclick = login;
+$('logoutBtn').onclick = () => { if (confirm('Log out?')) logout(); };
+$('tabAdd').onclick = () => show('add');
+$('tabRec').onclick = () => show('rec');
+$('saveBtn').onclick = saveEntry;
+$('chg').onclick = () => $('whoBox').classList.toggle('hide');
+$('bought').onchange = updateWho;
+$('paid').onchange = updateWho;
+$('qty').oninput = updateTotal;
+$('price').oninput = updateTotal;
+$('loadBtn').onclick = loadRecords;
+$('eSave').onclick = saveEdit;
+$('eCancel').onclick = () => show('rec');
+$('list').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.act === 'edit') openEdit(b.dataset.id);
+  if (b.dataset.act === 'del') deleteEntry(b.dataset.id);
+};
+window.addEventListener('online', sync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+
+$('from').value = monthStart();
+if (store.get('pin', '') && store.get('user', '')) start();
+else $('loginView').classList.remove('hide');
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
